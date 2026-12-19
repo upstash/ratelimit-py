@@ -101,3 +101,25 @@ def test_custom_rate(redis: Redis) -> None:
 
     ratelimit.limit(id, rate)
     assert ratelimit.get_remaining(id) == 5
+
+
+def test_rejected_request_does_not_consume_remaining(redis: Redis) -> None:
+    ratelimit = Ratelimit(
+        redis=redis,
+        limiter=FixedWindow(max_requests=10, window=1, unit="d"),
+    )
+
+    id = random_id()
+
+    first = ratelimit.limit(id, rate=8)
+    assert first.allowed is True
+    assert first.remaining == 2
+
+    # 2 requests left, ask for 5: must be rejected without using them up.
+    denied = ratelimit.limit(id, rate=5)
+    assert denied.allowed is False
+    assert ratelimit.get_remaining(id) == 2
+
+    ok = ratelimit.limit(id, rate=2)
+    assert ok.allowed is True
+    assert ok.remaining == 0
