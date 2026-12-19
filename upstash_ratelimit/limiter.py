@@ -176,16 +176,22 @@ class FixedWindow(AbstractLimiter):
     SCRIPT = """#!lua flags=allow-key-locking
     local key           = KEYS[1]
     local window        = ARGV[1]
-    local increment_by  = ARGV[2] -- increment rate per request at a given value, default is 1
+    local increment_by  = tonumber(ARGV[2]) -- increment rate per request at a given value, default is 1
+    local tokens        = tonumber(ARGV[3]) -- tokens per window
+
+    local requests_in_window = tonumber(redis.call("GET", key) or 0)
+    if requests_in_window + increment_by > tokens then
+        return -1
+    end
 
     local r = redis.call("INCRBY", key, increment_by)
-    if r == tonumber(increment_by) then
+    if r == increment_by then
     -- The first time this key is set, the value will be equal to increment_by.
     -- So we only need the expire command once
     redis.call("PEXPIRE", key, window)
     end
 
-    return r
+    return tokens - r
     """
 
     def __init__(self, max_requests: int, window: int, unit: UnitT = "s") -> None:
@@ -205,15 +211,15 @@ class FixedWindow(AbstractLimiter):
         curr_window = now_ms() // self._window
         key = f"{identifier}:{curr_window}"
 
-        num_requests = yield (
+        remaining = yield (
             "eval",
-            (FixedWindow.SCRIPT, [key], [self._window, rate]),
+            (FixedWindow.SCRIPT, [key], [self._window, rate, self._max_requests]),
         )
 
         yield Response(
-            allowed=num_requests <= self._max_requests,
+            allowed=remaining >= 0,
             limit=self._max_requests,
-            remaining=max(0, self._max_requests - num_requests),
+            remaining=max(0, remaining),
             reset=ms_to_s((curr_window + 1) * self._window),
         )
 
@@ -254,7 +260,7 @@ class SlidingWindow(AbstractLimiter):
     local tokens       = tonumber(ARGV[1]) -- tokens per window
     local now          = ARGV[2]           -- current timestamp in milliseconds
     local window       = ARGV[3]           -- interval in milliseconds
-    local increment_by = ARGV[4]           -- increment rate per request at a given value, default is 1
+    local increment_by = tonumber(ARGV[4]) -- increment rate per request at a given value, default is 1
 
     local requests_in_current_window = redis.call("GET", current_key)
     if requests_in_current_window == false then
@@ -268,12 +274,12 @@ class SlidingWindow(AbstractLimiter):
     local percentage_in_current = ( now % window ) / window
     -- weighted requests to consider from the previous window
     requests_in_previous_window = math.floor(( 1 - percentage_in_current ) * requests_in_previous_window)
-    if requests_in_previous_window + requests_in_current_window >= tokens then
+    if requests_in_previous_window + requests_in_current_window + increment_by > tokens then
         return -1
     end
 
     local new_value = redis.call("INCRBY", current_key, increment_by)
-    if new_value == tonumber(increment_by) then
+    if new_value == increment_by then
         -- The first time this key is set, the value will be equal to increment_by.
         -- So we only need the expire command once
         redis.call("PEXPIRE", current_key, window * 2 + 1000) -- Enough time to overlap with a new window + 1 second
