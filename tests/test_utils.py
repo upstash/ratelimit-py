@@ -1,9 +1,18 @@
 from unittest.mock import patch
 
 from pytest import approx, mark, raises
+from upstash_redis import Redis
 
+from upstash_ratelimit import __version__
 from upstash_ratelimit.typing import UnitT
-from upstash_ratelimit.utils import ms_to_s, now_ms, now_s, s_to_ms, to_ms
+from upstash_ratelimit.utils import (
+    merge_telemetry,
+    ms_to_s,
+    now_ms,
+    now_s,
+    s_to_ms,
+    to_ms,
+)
 
 
 @mark.parametrize(
@@ -41,3 +50,16 @@ def test_s_to_ms() -> None:
 
 def test_ms_to_s() -> None:
     assert ms_to_s(44_123) == approx(44.123)
+
+
+def test_merge_telemetry_adds_sdk_once_per_redis() -> None:
+    redis = Redis(url="https://example.upstash.io", token="token")
+    redis_sdk = redis._headers["Upstash-Telemetry-Sdk"]
+
+    merge_telemetry(redis)
+    merge_telemetry(redis)
+
+    assert (
+        redis._headers["Upstash-Telemetry-Sdk"]
+        == f"{redis_sdk}, py-upstash-ratelimit@v{__version__}"
+    )

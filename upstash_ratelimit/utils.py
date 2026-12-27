@@ -17,8 +17,12 @@ def merge_telemetry(redis: Any) -> None:
     if not sdk:
         return
 
-    sdk = f"{sdk}, py-upstash-ratelimit@v{__version__}"
-    redis._headers["Upstash-Telemetry-Sdk"] = sdk
+    ratelimit_sdk = f"py-upstash-ratelimit@v{__version__}"
+    if ratelimit_sdk in sdk:
+        # The Redis instance is already used by another Ratelimit
+        return
+
+    redis._headers["Upstash-Telemetry-Sdk"] = f"{sdk}, {ratelimit_sdk}"
 
 
 def ms_to_s(value: int) -> float:
