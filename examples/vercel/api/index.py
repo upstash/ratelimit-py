@@ -13,15 +13,12 @@ ratelimit = Ratelimit(
 class handler(BaseHTTPRequestHandler):
     def do_GET(self):
         response = ratelimit.limit("global")
+        self.send_response(200 if response.allowed else 429)
         self.send_header("Content-type", "text/plain")
-        self.send_header("X-Ratelimit-Limit", response.limit)
-        self.send_header("X-Ratelimit-Remaining", response.remaining)
-        self.send_header("X-Ratelimit-Reset", response.reset)
-
+        self.send_header("X-Ratelimit-Limit", str(response.limit))
+        self.send_header("X-Ratelimit-Remaining", str(response.remaining))
+        self.send_header("X-Ratelimit-Reset", str(response.reset))
         self.end_headers()
-        if not response.allowed:
-            self.send_response(429)
-            self.wfile.write("Come back later!".encode("utf-8"))
-        else:
-            self.send_response(200)
-            self.wfile.write("Hello!".encode("utf-8"))
+
+        body = "Hello!" if response.allowed else "Come back later!"
+        self.wfile.write(body.encode("utf-8"))
