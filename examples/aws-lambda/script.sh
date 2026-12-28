@@ -1,7 +1,7 @@
 #!/bin/bash
-rm -rf dist && rm lambda.zip
+set -e
+
+rm -rf dist lambda.zip
 pip3 install --target ./dist upstash-ratelimit
 cp main.py ./dist/lambda_function.py
-cd dist && zip -r lambda.zip . && cd -
-mv ./dist/lambda.zip ./
-# rm -rf dist
+(cd dist && zip -qr ../lambda.zip .)

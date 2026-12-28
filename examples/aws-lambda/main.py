@@ -10,4 +10,7 @@ ratelimit = Ratelimit(
 
 def lambda_handler(event, context):
     response = ratelimit.limit("id")
-    print(response)
+    if not response.allowed:
+        return {"statusCode": 429, "body": "Come back later!"}
+
+    return {"statusCode": 200, "body": "Hello!"}
